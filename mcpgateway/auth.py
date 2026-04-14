@@ -39,7 +39,7 @@ from mcpgateway.utils.trace_context import (
     set_trace_user_email,
     set_trace_user_is_admin,
 )
-from mcpgateway.utils.verify_credentials import verify_jwt_token_cached
+from mcpgateway.utils.verify_credentials import verify_jwt_token_cached, verify_keycloak_jwt_token
 
 # Security scheme
 security = HTTPBearer(auto_error=False)
@@ -856,6 +856,75 @@ def _get_user_by_email_sync(email: str) -> Optional[EmailUser]:
         return None
 
 
+def _create_keycloak_user_sync(email: str) -> Optional[EmailUser]:
+    """Create a new user in the database from a verified Keycloak JWT.
+
+    Called when a valid Keycloak access token arrives but the email is not yet
+    in the local user table. The user is created as inactive-until-active,
+    non-admin, with auth_provider='keycloak'.
+
+    Args:
+        email: Verified email address from the Keycloak token.
+
+    Returns:
+        EmailUser on success, None on error.
+    """
+    try:
+        # Standard
+        from datetime import datetime, timezone  # pylint: disable=import-outside-toplevel,redefined-outer-name
+
+        with fresh_db_session() as db:
+            # Third-Party
+            from sqlalchemy import select  # pylint: disable=import-outside-toplevel
+
+            # Check again inside the session to avoid race condition
+            existing = db.execute(select(EmailUser).where(EmailUser.email == email)).scalar_one_or_none()
+            if existing:
+                return EmailUser(
+                    email=existing.email,
+                    password_hash=existing.password_hash,
+                    full_name=existing.full_name,
+                    is_admin=existing.is_admin,
+                    is_active=existing.is_active,
+                    auth_provider=existing.auth_provider,
+                    password_change_required=existing.password_change_required,
+                    email_verified_at=existing.email_verified_at,
+                    created_at=existing.created_at,
+                    updated_at=existing.updated_at,
+                )
+
+            now = datetime.now(timezone.utc)
+            new_user = EmailUser(
+                email=email,
+                password_hash="",  # nosec B106 - Keycloak handles auth; no local password
+                full_name=email.split("@")[0],
+                is_admin=False,
+                is_active=True,
+                auth_provider="keycloak",
+                password_change_required=False,
+                email_verified_at=now,
+                created_at=now,
+                updated_at=now,
+            )
+            db.add(new_user)
+            db.flush()
+            return EmailUser(
+                email=new_user.email,
+                password_hash=new_user.password_hash,
+                full_name=new_user.full_name,
+                is_admin=new_user.is_admin,
+                is_active=new_user.is_active,
+                auth_provider=new_user.auth_provider,
+                password_change_required=new_user.password_change_required,
+                email_verified_at=new_user.email_verified_at,
+                created_at=new_user.created_at,
+                updated_at=new_user.updated_at,
+            )
+    except Exception as exc:
+        logger.warning("Failed to create Keycloak user %s: %s", email, exc)
+        return None
+
+
 def _resolve_plugin_authenticated_user_sync(user_dict: Dict[str, Any]) -> Optional[EmailUser]:
     """Resolve plugin-authenticated user against database-backed identity state.
 
@@ -1632,14 +1701,35 @@ async def get_current_user(
                     if "jti" in api_token_info:
                         request.state.jti = api_token_info["jti"]
             else:
-                logger.debug("API token not found in database")
-                logger.debug("No valid authentication method found")
-                # Neither JWT nor API token worked
-                raise HTTPException(
-                    status_code=status.HTTP_401_UNAUTHORIZED,
-                    detail="Invalid authentication credentials",
-                    headers={"WWW-Authenticate": "Bearer"},
-                )
+                logger.debug("API token not found in database, trying Keycloak JWT verification")
+                try:
+                    keycloak_payload = await verify_keycloak_jwt_token(credentials.credentials)
+                    email_claim = getattr(settings, "sso_keycloak_email_claim", "email")
+                    groups_claim = getattr(settings, "sso_keycloak_groups_claim", "groups")
+                    email = keycloak_payload.get(email_claim) or keycloak_payload.get("preferred_username") or keycloak_payload.get("sub")
+                    if not email:
+                        raise HTTPException(
+                            status_code=status.HTTP_401_UNAUTHORIZED,
+                            detail="Keycloak token missing email claim",
+                            headers={"WWW-Authenticate": "Bearer"},
+                        )
+                    groups = keycloak_payload.get(groups_claim) or []
+                    if isinstance(groups, str):
+                        groups = [groups]
+                    if request:
+                        request.state.token_teams = groups if groups else []
+                        request.state.token_use = "keycloak"
+                        request.state.auth_method = "keycloak_jwt"
+                    logger.debug("Keycloak JWT authentication successful: email=%s groups=%s", email, groups)
+                except HTTPException:
+                    raise
+                except Exception as kc_exc:
+                    logger.debug("Keycloak JWT fallback failed: %s", kc_exc)
+                    raise HTTPException(
+                        status_code=status.HTTP_401_UNAUTHORIZED,
+                        detail="Invalid authentication credentials",
+                        headers={"WWW-Authenticate": "Bearer"},
+                    ) from kc_exc
         except HTTPException:
             # Re-raise HTTP exceptions
             raise
@@ -1689,6 +1779,16 @@ async def get_current_user(
                 created_at=datetime.now(timezone.utc),
                 updated_at=datetime.now(timezone.utc),
             )
+        # Keycloak bearer token: auto-create user when SSO_AUTO_CREATE_USERS=true
+        elif request and getattr(request.state, "auth_method", None) == "keycloak_jwt" and settings.sso_auto_create_users:
+            user = await asyncio.to_thread(_create_keycloak_user_sync, email)
+            if user is None:
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="Failed to create user from Keycloak token",
+                    headers={"WWW-Authenticate": "Bearer"},
+                )
+            logger.info("Auto-created user from Keycloak JWT: %s", email)
         else:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,

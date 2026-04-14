@@ -231,6 +231,86 @@ async def verify_jwt_token(token: str) -> dict:
         )
 
 
+async def verify_keycloak_jwt_token(token: str) -> dict:
+    """Verify a Keycloak-issued JWT using the Keycloak JWKS endpoint.
+
+    Used as a fallback in get_current_user() when local JWT and DB API token
+    verification both fail, allowing Keycloak access tokens to be used directly
+    as Bearer credentials against ContextForge.
+
+    JWKS URI and expected issuer are derived from SSO_KEYCLOAK_BASE_URL and
+    SSO_KEYCLOAK_REALM settings. Audience verification is skipped because the
+    audience value varies per Keycloak client configuration.
+
+    Args:
+        token: Raw Keycloak access token string.
+
+    Returns:
+        dict: Decoded token payload (contains email, groups, realm_access, etc.).
+
+    Raises:
+        HTTPException: 401 when Keycloak SSO is not configured, signature is
+            invalid, token is expired, or issuer does not match.
+    """
+    if not settings.sso_keycloak_enabled or not settings.sso_keycloak_base_url:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Keycloak SSO not configured",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    try:
+        base_url = settings.sso_keycloak_base_url.rstrip("/")
+        realm = settings.sso_keycloak_realm
+        jwks_uri = f"{base_url}/realms/{realm}/protocol/openid-connect/certs"
+        expected_issuer = f"{base_url}/realms/{realm}"
+
+        jwks_client = jwt.PyJWKClient(jwks_uri, cache_keys=True)
+        signing_key = await asyncio.to_thread(jwks_client.get_signing_key_from_jwt, token)
+
+        payload = await asyncio.to_thread(
+            jwt.decode,
+            token,
+            signing_key.key,
+            algorithms=["RS256", "RS384", "RS512", "ES256", "ES384", "ES512"],
+            options={
+                "verify_exp": True,
+                "verify_iss": True,
+                "verify_aud": False,
+            },
+            issuer=expected_issuer,
+        )
+
+        logger.debug("Keycloak JWT verified: sub=%s", payload.get("sub"))
+        return payload
+
+    except jwt.ExpiredSignatureError:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Keycloak token has expired",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    except jwt.InvalidIssuerError:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Keycloak token issuer mismatch",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    except jwt.PyJWTError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid Keycloak token",
+            headers={"WWW-Authenticate": "Bearer"},
+        ) from exc
+    except Exception as exc:
+        logger.warning("Keycloak JWT verification error: %s", exc)
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Keycloak token verification failed",
+            headers={"WWW-Authenticate": "Bearer"},
+        ) from exc
+
+
 async def verify_jwt_token_cached(token: str, request: Optional[Request] = None) -> dict:
     """Verify JWT token with request-level caching.
 

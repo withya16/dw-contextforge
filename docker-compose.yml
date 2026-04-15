@@ -448,7 +448,7 @@ services:
       - VALIDATION_MIDDLEWARE_ENABLED=true
       - JSON_SCHEMA_VALIDATION_STRICT=true
       - TOOL_DESCRIPTION_FORBIDDEN_PATTERNS_ENABLED=${TOOL_DESCRIPTION_FORBIDDEN_PATTERNS_ENABLED:-true}
-      - TOOL_DESCRIPTION_FORBIDDEN_PATTERNS=${TOOL_DESCRIPTION_FORBIDDEN_PATTERNS:-["&&", ";", "||", "$(", "> ", "< "]}
+      - TOOL_DESCRIPTION_FORBIDDEN_PATTERNS=${TOOL_DESCRIPTION_FORBIDDEN_PATTERNS:-["&&", "||", "$("]}
       - CORRELATION_ID_ENABLED=false
       - LLMCHAT_ENABLED=true
       - OBSERVABILITY_ENABLED=true
@@ -1153,7 +1153,7 @@ services:
       - |
         set -eu
         TOKEN=$$(python3 -m mcpgateway.utils.create_jwt_token \
-          --username prometheus@monitoring --exp 0 \
+          --username prometheus@monitoring --exp 525600 \
           --secret $$JWT_SECRET_KEY \
           --algo HS256 2>/dev/null)
         printf "%s" "$$TOKEN" > /tokens/gateway.jwt

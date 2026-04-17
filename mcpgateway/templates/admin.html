@@ -6503,8 +6503,7 @@ Hello &#123;&#123; name &#125;&#125;, welcome to &#123;&#123; company &#125;&#12
                   type="number"
                   name="expires_in_days"
                   min="1"
-                  max="365"
-                  value="30"
+                  value=""
                   {% if require_token_expiration %}required{% endif %}
                   {% if require_token_expiration %}
                   oninvalid="this.setCustomValidity('Expiration is required by server policy. Please enter the number of days (e.g., 30, 90, 365).')"

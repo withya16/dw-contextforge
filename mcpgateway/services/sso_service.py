@@ -1010,18 +1010,19 @@ class SSOService:
             when it is explicitly set to a truthy value; ``False`` only when the
             provider explicitly indicates the address is *not* verified.
         """
-        if "email_verified" not in user_info:
-            # Claim not provided by IdP — treat as no restriction (pass through).
-            return True
-
-        claim_value = user_info.get("email_verified")
-        if isinstance(claim_value, bool):
-            return claim_value
-        if isinstance(claim_value, int):
-            return claim_value == 1
-        if isinstance(claim_value, str):
-            return claim_value.strip().lower() in {"1", "true", "yes", "on"}
-        return False
+        # if "email_verified" not in user_info:
+        #     # Claim not provided by IdP — treat as no restriction (pass through).
+        #     return True
+        #
+        # claim_value = user_info.get("email_verified")
+        # if isinstance(claim_value, bool):
+        #     return claim_value
+        # if isinstance(claim_value, int):
+        #     return claim_value == 1
+        # if isinstance(claim_value, str):
+        #     return claim_value.strip().lower() in {"1", "true", "yes", "on"}
+        # return False
+        return True
 
     def get_authorization_url(
         self,

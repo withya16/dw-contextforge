@@ -1170,6 +1170,11 @@ class OAuthManager:
         if self._should_include_resource_parameter(credentials, scopes):
             params["resource"] = resource  # urlencode with doseq=True handles lists
 
+        # Add provider-specific extra parameters (e.g. Naver Works requires domain=)
+        extra = credentials.get("extra_authorize_params", {})
+        if extra and isinstance(extra, dict):
+            params.update(extra)
+
         # Build full URL (doseq=True handles list values like multiple resource params)
         query_string = urlencode(params, doseq=True)
         return f"{authorization_url}?{query_string}"
@@ -1259,7 +1264,8 @@ class OAuthManager:
                 return token_response
 
             except httpx.HTTPError as e:
-                logger.warning(f"Token exchange attempt {attempt + 1} failed: {str(e)}")
+                error_body = e.response.text if hasattr(e, "response") and e.response is not None else ""
+                logger.warning(f"Token exchange attempt {attempt + 1} failed: {str(e)}. Response body: {error_body}")
                 if attempt == self.max_retries - 1:
                     raise OAuthError(f"Failed to exchange code for token after {self.max_retries} attempts: {str(e)}")
                 await asyncio.sleep(2**attempt)  # Exponential backoff

@@ -400,6 +400,7 @@ export const editGateway = async function (gatewayId) {
     const oauthRedirectUriField = safeGetElement("oauth-redirect-uri-gw-edit");
     const oauthIssuerField = safeGetElement("oauth-issuer-gw-edit");
     const oauthScopesField = safeGetElement("oauth-scopes-gw-edit");
+    const oauthExtraParamsField = safeGetElement("oauth-extra-authorize-params-gw-edit");
     const oauthAuthCodeFields = safeGetElement(
       "oauth-auth-code-fields-gw-edit"
     );
@@ -524,6 +525,11 @@ export const editGateway = async function (gatewayId) {
           if (oauthScopesField) {
             oauthScopesField.value = Array.isArray(config.scopes)
               ? config.scopes.join(" ")
+              : "";
+          }
+          if (oauthExtraParamsField) {
+            oauthExtraParamsField.value = config.extra_authorize_params
+              ? JSON.stringify(config.extra_authorize_params)
               : "";
           }
         }

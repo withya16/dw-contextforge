@@ -781,7 +781,7 @@ async def get_oauth_status(
 
 
 @oauth_router.post("/fetch-tools/{gateway_id}")
-@require_permission("gateways.update")
+@require_permission("gateways.read")
 async def fetch_tools_after_oauth(
     gateway_id: str,
     request: Request,

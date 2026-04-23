@@ -7411,7 +7411,6 @@ Hello &#123;&#123; name &#125;&#125;, welcome to &#123;&#123; company &#125;&#12
                     <label class="block text-sm font-medium text-gray-700 dark:text-gray-300">Extra Authorize Params (JSON)</label>
                     <input
                       type="text"
-                      id="oauth-extra-authorize-params-gw-edit"
                       name="oauth_extra_authorize_params"
                       class="mt-1 px-3 py-2 block w-full rounded-md border border-gray-300 dark:border-gray-700 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 dark:bg-gray-900 dark:placeholder-gray-300 dark:text-gray-300"
                       placeholder='{"domain": "example.by-works.net"}'
@@ -10258,6 +10257,18 @@ class="fixed z-40 inset-0 bg-gray-800 bg-opacity-75 flex items-center justify-ce
                               Space-separated list of OAuth scopes (e.g., "repo
                               read:user")
                             </p>
+                          </div>
+
+                          <div>
+                            <label class="block text-sm font-medium text-gray-700 dark:text-gray-300">Extra Authorize Params (JSON)</label>
+                            <input
+                              type="text"
+                              id="oauth-extra-authorize-params-gw-edit"
+                              name="oauth_extra_authorize_params"
+                              class="mt-1 px-3 py-2 block w-full rounded-md border border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 dark:bg-gray-900 dark:placeholder-gray-300 dark:text-gray-300"
+                              placeholder='{"domain": "example.by-works.net"}'
+                            />
+                            <p class="mt-1 text-sm text-gray-500">Provider-specific parameters appended to the authorization URL (e.g., Naver Works requires domain=)</p>
                           </div>
                         </div>
                       </div>
